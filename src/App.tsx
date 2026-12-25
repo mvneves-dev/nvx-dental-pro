@@ -1,88 +1,81 @@
-import { X } from 'lucide-react'
-import { useState } from 'react'
-import { useDentalStore } from './hooks/useDentalStore'
-import type { AccessRole, Appointment } from './types/dental'
-import { AgendaDialog } from './components/AgendaDialog'
-import type { AgendaModal } from './components/AgendaDialog'
-import { AgendaView } from './components/AgendaView'
-import { DashboardView } from './components/DashboardView'
-import { canNavigate, navigation, Sidebar } from './components/Sidebar'
-import type { View } from './components/Sidebar'
-import { TopHeader } from './components/TopHeader'
-import { PatientsView } from './components/patients/PatientsView'
-import { CrmView } from './components/crm/CrmView'
-import { FinancialView } from './components/financial/FinancialView'
-import { InventoryView } from './components/inventory/InventoryView'
-import { SettingsView } from './components/settings/SettingsView'
-import { inventoryAlerts, sessionDentist } from './utils/clinic'
-import { localDateISO } from './utils/format'
-import './app.css'
+import { lazy, Suspense } from 'react'
+import { PatientsDirectoryView } from './components/patients/PatientsDirectoryView'
+import { PatientRecordView } from './components/patients/record/PatientRecordView'
+import { useAgenda } from './components/agenda/useAgenda'
+import { AgendaKpiStrip } from './components/agenda/AgendaKpiStrip'
+import { AgendaToolbar } from './components/agenda/AgendaToolbar'
+import { AgendaTimeGrid } from './components/agenda/AgendaTimeGrid'
+import { AgendaMonthView } from './components/agenda/AgendaMonthView'
+import { AgendaListTable, PrintAgenda } from './components/agenda/AgendaListTable'
+import { AgendaOperationalRail } from './components/agenda/AgendaOperationalRail'
+import { AppointmentDrawerV2 } from './components/agenda/AppointmentDrawerV2'
+import { ScheduleBlockDrawer } from './components/agenda/ScheduleBlockDrawer'
+import { CommandPalette } from './components/ui/CommandPalette'
+import { InlineToast } from './components/ui/InlineToast'
+import { SidebarV2 } from './components/layout/SidebarV2'
+import { TopHeaderV2 } from './components/layout/TopHeaderV2'
 
+const Finance = lazy(() => import('./components/finance/FinancePayoutsView'))
+const Dashboard = lazy(() => import('./components/dashboard/DashboardViewV2'))
+const Settings = lazy(() => import('./components/settings/SettingsViewV2'))
+const Lab = lazy(() => import('./components/prosthetics/ProstheticsRecallView'))
 export default function App() {
-  const store = useDentalStore()
-  const { state } = store
-  const today = localDateISO(new Date())
-  const [requestedView, setRequestedView] = useState<View>('dashboard')
-  const [date, setDate] = useState(today)
-  const [waitlistOpen, setWaitlistOpen] = useState(false)
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
-  const [patientId, setPatientId] = useState<string>()
-  const [modal, setModal] = useState<AgendaModal>()
-  const [notice, setNotice] = useState('')
-  const view = canNavigate(requestedView, state.activeRole) ? requestedView : 'dashboard'
-  const title = navigation.find((item) => item.id === view)?.label ?? 'Dashboard'
+  const g = useAgenda()
 
-  function navigate(next: View) {
-    if (!canNavigate(next, state.activeRole)) return
-    setRequestedView(next)
-    setMobileMenuOpen(false)
-    if (next === 'patients') setPatientId(undefined)
-  }
-
-  function openPatient(id: string) {
-    navigate('patients')
-    setPatientId(id)
-  }
-
-  function changeRole(role: AccessRole) {
-    const result = store.setActiveRole(role)
-    if (!result.ok) setNotice(result.error)
-    else if (!canNavigate(view, role)) setRequestedView('dashboard')
-  }
-
-  function changeStatus(id: string, status: Appointment['status']) {
-    const result = store.setAppointmentStatus(id, status)
-    setNotice(result.ok ? '' : result.error)
-  }
-
-  return <div className="app-shell">
-    <Sidebar view={view} role={state.activeRole} open={mobileMenuOpen} clinicName={state.clinic.name}
-      dentists={state.dentists} dentistId={sessionDentist(state)?.id} onDentistChange={(id) => {
-        const result = store.setActiveDentist(id)
-        setNotice(result.ok ? '' : result.error)
-      }}
-      appointmentsToday={state.appointments.filter((appointment) => appointment.date === today && appointment.status !== 'cancelado').length}
-      lowStock={inventoryAlerts(state, today).low.length} onNavigate={navigate} onRoleChange={changeRole} onClose={() => setMobileMenuOpen(false)} />
-    <div className="app-body">
-      <TopHeader title={title} patients={state.patients} onPatient={openPatient}
-        mobileMenuOpen={mobileMenuOpen} onMenu={() => setMobileMenuOpen(!mobileMenuOpen)}
-        onNewAppointment={() => setModal({ type: 'appointment', date: view === 'agenda' ? date : today })} />
-      <main className="main-content">
-        {view === 'dashboard' && <DashboardView state={state} today={today} onPatient={openPatient}
-          onAgenda={(waitlist) => { setDate(today); setWaitlistOpen(Boolean(waitlist)); navigate('agenda') }}
-          onInventory={() => navigate('inventory')} onStatus={changeStatus} />}
-        {view === 'agenda' && <AgendaView state={state} date={date} today={today} waitlistOpen={waitlistOpen}
-          onDate={setDate} onWaitlist={setWaitlistOpen} onModal={setModal} onPatient={openPatient} onStatus={changeStatus} />}
-        {view === 'patients' && <PatientsView store={store} patientId={patientId} onPatient={openPatient} onBack={() => setPatientId(undefined)} />}
-        {view === 'crm' && <CrmView key={state.activeRole} store={store} today={today} onPatient={openPatient} />}
-        {view === 'finance' && <FinancialView key={state.activeRole} store={store} today={today} onPatient={openPatient} />}
-        {view === 'inventory' && <InventoryView key={state.activeRole} store={store} today={today} />}
-        {view === 'settings' && <SettingsView key={state.activeRole} store={store} today={today} />}
-      </main>
-    </div>
-    {modal && <AgendaDialog modal={modal} store={store} onClose={() => setModal(undefined)} />}
-    {notice && <div className="toast" role="alert"><span>{notice}</span>
-      <button type="button" className="icon-button" aria-label="Dispensar aviso" onClick={() => setNotice('')}><X size={17} /></button>
-    </div>}
-  </div>
+  return (
+    <>
+      <div className="workspace flex h-dvh overflow-hidden">
+        <SidebarV2 g={g} />
+        <div className="flex min-w-0 flex-1 flex-col">
+          <TopHeaderV2 g={g} />
+          {g.current.id === 'patients' ? (
+            g.record ? (
+              <PatientRecordView key={g.record} g={g} p={g.patient(g.record)} />
+            ) : (
+              <PatientsDirectoryView g={g} />
+            )
+          ) : g.current.id === 'agenda' ? (
+            <main className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3 xl:p-4">
+              <AgendaKpiStrip g={g} />
+              <AgendaToolbar g={g} />
+              <div className="flex min-h-80 flex-1 gap-3">
+                {g.mode === 'Mês' ? (
+                  <AgendaMonthView g={g} />
+                ) : g.mode === 'Lista' ? (
+                  <AgendaListTable g={g} />
+                ) : (
+                  <AgendaTimeGrid g={g} />
+                )}
+                {g.rail && <AgendaOperationalRail g={g} />}
+              </div>
+            </main>
+          ) : (
+            <Suspense
+              key={g.s.activeRole + g.s.activeDentistId + g.current.id}
+              fallback={
+                <p className="empty" role="status">
+                  Carregando…
+                </p>
+              }
+            >
+              {g.current.id === 'finance' ? (
+                <Finance g={g} />
+              ) : g.current.id === 'lab' ? (
+                <Lab g={g} />
+              ) : g.current.id === 'settings' && g.admin ? (
+                <Settings g={g} />
+              ) : (
+                <Dashboard g={g} />
+              )}
+            </Suspense>
+          )}
+        </div>
+        {g.palette && <CommandPalette g={g} />}
+        {g.panel?.kind === 'visit' && <AppointmentDrawerV2 key={g.panel.id ?? 'new'} panel={g.panel} g={g} />}
+        {g.panel?.kind === 'block' && <ScheduleBlockDrawer initial={g.panel.initial} g={g} />}
+        <InlineToast {...g.toast} />
+      </div>
+      {g.current.id === 'agenda' && <PrintAgenda g={g} />}
+    </>
+  )
 }
